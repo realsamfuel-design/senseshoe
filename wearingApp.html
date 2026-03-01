@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Auto-Leveling Footwear System</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: Roboto, Arial, sans-serif; background: #f5f5f5; color: #333; }
+
+  .toolbar {
+    background: #2196F3; color: white; padding: 12px 16px;
+    font-size: 18px; font-weight: 500;
+    display: flex; justify-content: space-between; align-items: center;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+  }
+  #statusText { font-size: 12px; color: rgba(255,255,255,0.8); }
+  #statusText.connected { color: #a5d6a7; font-weight: 500; }
+  #connectBtn {
+    padding: 6px 20px; background: rgba(255,255,255,0.2);
+    color: white; border: 1px solid rgba(255,255,255,0.4);
+    font-size: 13px; border-radius: 2px; font-weight: 500;
+    text-transform: uppercase; cursor: pointer;
+  }
+  #connectBtn.connected { background: #4CAF50; border-color: #4CAF50; }
+
+  .main {
+    max-width: 920px; margin: 0 auto; padding: 12px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px;
+    align-items: start;
+  }
+
+  .card {
+    background: white; border-radius: 2px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+    padding: 12px;
+  }
+  .card-title { font-size: 11px; color: #888; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .right-stack { display: flex; flex-direction: column; gap: 10px; }
+
+  #classBox {
+    text-align: center; padding: 8px 0;
+    background: #eef; border: 1px solid #aac;
+  }
+  #classLabel { font-size: 20px; font-weight: 500; color: #2196F3; }
+  #actionLabel { font-size: 12px; color: #666; margin-top: 2px; }
+
+  .toggle-row {
+    display: flex; justify-content: space-between;
+    align-items: center; padding: 8px 0 0 0;
+  }
+  .toggle-label { font-size: 14px; color: #555; }
+  .toggle-label.disabled { color: #bbb; }
+  .switch { position: relative; width: 46px; height: 26px; display: inline-block; }
+  .switch input { display: none; }
+  .switch-slider {
+    position: absolute; inset: 0; background: #ccc;
+    border-radius: 26px; cursor: pointer; transition: 0.3s;
+  }
+  .switch-slider:before {
+    content: ""; position: absolute; width: 20px; height: 20px;
+    left: 3px; bottom: 3px; background: white; border-radius: 50%;
+    transition: 0.3s; box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  }
+  .switch input:checked + .switch-slider { background: #2196F3; }
+  .switch input:checked + .switch-slider:before { transform: translateX(20px); }
+  .switch input:checked + .switch-slider.sham-slider { background: #FF9800; }
+  .switch input:disabled + .switch-slider { background: #e0e0e0; cursor: not-allowed; opacity: 0.5; }
+
+  .bladder-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .bladder-btn {
+    padding: 14px 8px; border: none; border-radius: 2px;
+    font-size: 14px; font-weight: 500; cursor: pointer; color: white;
+    background: #4CAF50; text-align: center;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+    text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  .bladder-btn:active { background: #388E3C; }
+
+  .export-row { display: flex; gap: 8px; align-items: center; }
+  #timerInput {
+    width: 60px; padding: 8px; border: 1px solid #ccc;
+    border-radius: 2px; font-size: 14px; text-align: center;
+  }
+  .rec-btn {
+    flex: 1; padding: 8px; color: white; border: none;
+    border-radius: 2px; font-size: 13px; font-weight: 500;
+    text-transform: uppercase; cursor: pointer;
+  }
+  #recordBtn { background: #2196F3; }
+  #recordBtn.recording { background: #f44336; }
+  #exportBtn { background: #4CAF50; }
+  #exportBtn:disabled { background: #ccc; }
+  #recordStatus { font-size: 12px; color: #888; margin-top: 6px; }
+  #recordStatus.active { color: #f44336; font-weight: 500; }
+
+  #heatmapCanvas { display: block; }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div>
+    <span>Auto-Leveling Footwear System</span>
+    <div id="statusText">Not connected</div>
+  </div>
+  <button id="connectBtn" onclick="connectBLE()">Connect</button>
+</div>
+
+<div class="main">
+  <!-- LEFT: Heatmap -->
+  <div class="card">
+    <div class="card-title">Pressure Heatmap — Right Foot</div>
+    <canvas id="heatmapCanvas"></canvas>
+  </div>
+
+  <!-- RIGHT: Everything stacked tight -->
+  <div class="right-stack">
+    <div class="card">
+      <div class="card-title">Classification</div>
+      <div id="classBox">
+        <div id="classLabel">&mdash;</div>
+        <div id="actionLabel">waiting for data</div>
+      </div>
+      <div class="toggle-row">
+        <span class="toggle-label">Auto correction</span>
+        <label class="switch">
+          <input type="checkbox" id="autoToggle" checked onchange="toggleAuto()">
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="toggle-row">
+        <span class="toggle-label" id="shamLabel">Sham control</span>
+        <label class="switch">
+          <input type="checkbox" id="shamToggle" onchange="toggleSham()">
+          <span class="switch-slider sham-slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Manual Control (hold to inflate)</div>
+      <div class="bladder-grid">
+        <button class="bladder-btn" onpointerdown="sendCmd('INFLATE_FRONT')" onpointerup="sendCmd('STOP_ALL')" onpointerleave="sendCmd('STOP_ALL')">↑ Front</button>
+        <button class="bladder-btn" onpointerdown="sendCmd('INFLATE_RIGHT')" onpointerup="sendCmd('STOP_ALL')" onpointerleave="sendCmd('STOP_ALL')">→ Right</button>
+        <button class="bladder-btn" onpointerdown="sendCmd('INFLATE_BACK')" onpointerup="sendCmd('STOP_ALL')" onpointerleave="sendCmd('STOP_ALL')">↓ Back</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Data Recording</div>
+      <div class="export-row">
+        <input type="number" id="timerInput" value="10" min="1" max="300">
+        <button class="rec-btn" id="recordBtn" onclick="toggleRecording()">Record</button>
+        <button class="rec-btn" id="exportBtn" onclick="exportCSV()" disabled>Export CSV</button>
+      </div>
+      <div id="recordStatus">Set seconds → Record</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // BLE UUIDs — must match the Arduino code
+  var SERVICE_UUID  = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
+  var PRESSURE_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
+  var CLASSIFY_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26aa';
+  var CONTROL_UUID  = 'a1b2c3d4-e5f6-7890-1234-567890abcdef';
+
+  // 8 postural states — must match Arduino class numbering
+  var CLASS_NAMES = [
+    'stand_lean_back',   // 0
+    'stand_lean_fwd',    // 1
+    'stand_lean_right',  // 2
+    'stand_neutral',     // 3
+    'walk_lean_back',    // 4
+    'walk_lean_fwd',     // 5
+    'walk_lean_right',   // 6
+    'walk_normal'        // 7
+  ];
+
+  // what the bladders do for each class
+  var CLASS_ACTIONS = [
+    'Inflate BACK',    // 0: stand_lean_back
+    'Inflate FRONT',   // 1: stand_lean_fwd
+    'Inflate RIGHT',   // 2: stand_lean_right
+    'No action',       // 3: stand_neutral
+    'Inflate BACK',    // 4: walk_lean_back
+    'Inflate FRONT',   // 5: walk_lean_fwd
+    'Inflate RIGHT',   // 6: walk_lean_right
+    'No action'        // 7: walk_normal
+  ];
+
+  var controlChar = null;
+  var autoMode = true;
+  var shamMode = false;
+  var pressureVals = new Array(16).fill(0);
+  var currentClass = '';
+
+  // sensor positions on the insole (x, y in cm)
+  var sensors = [
+    {id:0,x:1.27,y:8.74},{id:1,x:1.54,y:5.77},{id:2,x:1.54,y:2.46},{id:3,x:1.54,y:-0.74},
+    {id:4,x:0.01,y:5.71},{id:5,x:-0.13,y:2.4},{id:6,x:0.21,y:-0.8},{id:7,x:-0.27,y:8.68},
+    {id:8,x:0.14,y:11.26},{id:9,x:-1.39,y:11.31},{id:10,x:-1.84,y:8.68},{id:11,x:-1.84,y:5.77},
+    {id:12,x:-0.74,y:-4.4},{id:13,x:1.23,y:-4.34},{id:14,x:-1.15,y:-0.8},{id:15,x:-1.63,y:2.51}
+  ];
+
+  var canvas = document.getElementById('heatmapCanvas');
+  var ctx = canvas.getContext('2d');
+  var dpr = window.devicePixelRatio || 1;
+  var cW = 280, cH = 480;
+  canvas.width = cW * dpr; canvas.height = cH * dpr;
+  canvas.style.width = cW + 'px'; canvas.style.height = cH + 'px';
+  ctx.scale(dpr, dpr);
+
+  var xMin=-4,xMax=3.5,yMin=-9.5,yMax=14.5,mg=30;
+
+  function toPixel(dx,dy) {
+    return [mg+((dx-xMin)/(xMax-xMin))*(cW-2*mg), mg+((yMax-dy)/(yMax-yMin))*(cH-2*mg)];
+  }
+
+  var footOutline=[[0,13.3],[.6,12.6],[1.1,11.8],[1.7,10.9],[2.1,9.8],[2.4,8.7],[2.6,7.4],[2.8,6.1],[2.8,4.8],[2.6,3.5],[2.4,2.1],[2.4,.6],[2.3,-1.1],[2.3,-3],[2.3,-4.9],[2.2,-6.5],[1.8,-7.7],[1.1,-8.4],[.2,-8.7],[-.8,-8.2],[-1.5,-7.3],[-1.9,-6.1],[-2.1,-4.5],[-2.1,-2.8],[-2.3,-1.1],[-2.4,.8],[-2.6,2.6],[-2.9,4.6],[-3.2,6.8],[-3.4,8.8],[-3.2,10.7],[-2.8,12.3],[-2.2,13.2],[-1.5,13.7],[-.9,13.9],[-.3,13.7],[0,13.3]];
+
+  function drawFoot() {
+    ctx.beginPath();
+    var p=toPixel(footOutline[0][0],footOutline[0][1]);
+    ctx.moveTo(p[0],p[1]);
+    for(var i=1;i<footOutline.length;i++){p=toPixel(footOutline[i][0],footOutline[i][1]);ctx.lineTo(p[0],p[1]);}
+    ctx.closePath();
+  }
+
+  function getColor(pct){
+    if(pct<.5)return'rgb('+Math.round(pct/.5*255)+',200,0)';
+    return'rgb(255,'+Math.round(200*(1-(pct-.5)/.5))+',0)';
+  }
+
+  function drawHeatmap(){
+    ctx.clearRect(0,0,cW,cH);ctx.fillStyle='white';ctx.fillRect(0,0,cW,cH);
+    ctx.fillStyle='#eef2f5';drawFoot();ctx.fill();
+    ctx.strokeStyle='#888';ctx.lineWidth=1.5;drawFoot();ctx.stroke();
+    for(var i=0;i<sensors.length;i++){
+      var s=sensors[i],pos=toPixel(s.x,s.y),val=pressureVals[s.id];
+      var pct=Math.min(val/800,1),r=10+pct*6;
+      ctx.beginPath();ctx.arc(pos[0],pos[1],r,0,Math.PI*2);
+      ctx.fillStyle=getColor(pct);ctx.globalAlpha=.7;ctx.fill();
+      ctx.globalAlpha=1;ctx.strokeStyle='#555';ctx.lineWidth=.8;ctx.stroke();
+      ctx.fillStyle='#000';ctx.font='8px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(val,pos[0],pos[1]-1);
+      ctx.fillStyle='#777';ctx.font='6px Arial';ctx.fillText('a'+s.id,pos[0],pos[1]+8);
+    }
+    // draw COP crosshair
+    var tP=0,wx=0,wy=0;
+    for(var i=0;i<sensors.length;i++){var p=pressureVals[sensors[i].id];tP+=p;wx+=p*sensors[i].x;wy+=p*sensors[i].y;}
+    if(tP>50){
+      var cx=wx/tP,cy=wy/tP,cp=toPixel(cx,cy);
+      ctx.beginPath();ctx.arc(cp[0],cp[1],6,0,Math.PI*2);
+      ctx.fillStyle='rgba(33,150,243,.6)';ctx.fill();
+      ctx.strokeStyle='#2196F3';ctx.lineWidth=2;ctx.stroke();
+      ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(cp[0]-8,cp[1]);ctx.lineTo(cp[0]+8,cp[1]);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(cp[0],cp[1]-8);ctx.lineTo(cp[0],cp[1]+8);ctx.stroke();
+    }
+  }
+  drawHeatmap();
+
+  // BLE connection
+  async function connectBLE(){
+    try{
+      var device=await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE_UUID]}]});
+      var server=await device.gatt.connect();
+      var service=await server.getPrimaryService(SERVICE_UUID);
+
+      // listen for pressure data
+      var pChar=await service.getCharacteristic(PRESSURE_UUID);
+      await pChar.startNotifications();
+      pChar.addEventListener('characteristicvaluechanged',function(e){
+        var dv=e.target.value;
+        for(var i=0;i<16;i++) pressureVals[i]=dv.getUint16(i*2,true);
+        drawHeatmap();
+        if(isRecording) recordedData.push({t:Date.now(),v:pressureVals.slice(),c:currentClass});
+      });
+
+      // listen for classification
+      var cChar=await service.getCharacteristic(CLASSIFY_UUID);
+      await cChar.startNotifications();
+      cChar.addEventListener('characteristicvaluechanged',function(e){
+        var classNum = e.target.value.getUint8(0);
+
+        // handle shoe empty
+        if (classNum == 99) {
+          currentClass = 'shoe_empty';
+          document.getElementById('classLabel').textContent = 'SHOE EMPTY';
+          document.getElementById('classLabel').style.color = '#999';
+          document.getElementById('actionLabel').textContent = 'no foot detected';
+          return;
+        }
+
+        // look up name and action from arrays
+        var name = CLASS_NAMES[classNum] || 'Unknown';
+        var action = CLASS_ACTIONS[classNum] || '';
+
+        currentClass = name;
+        document.getElementById('classLabel').textContent = name;
+
+        // neutral classes get green, lean classes get blue
+        var isNeutral = (classNum === 3 || classNum === 7);
+        document.getElementById('classLabel').style.color = isNeutral ? '#4CAF50' : '#2196F3';
+
+        // show the right action text based on mode
+        if (!autoMode) {
+          document.getElementById('actionLabel').textContent = 'Auto off';
+        } else if (shamMode && !isNeutral) {
+          document.getElementById('actionLabel').textContent = 'Sham — motor only (no valves)';
+        } else {
+          document.getElementById('actionLabel').textContent = action;
+        }
+      });
+
+      // get control characteristic so we can send commands
+      try{ controlChar = await service.getCharacteristic(CONTROL_UUID); }catch(e){}
+
+      document.getElementById('connectBtn').textContent='Connected';
+      document.getElementById('connectBtn').classList.add('connected');
+      document.getElementById('statusText').textContent='Connected';
+      document.getElementById('statusText').classList.add('connected');
+
+      device.addEventListener('gattserverdisconnected',function(){
+        controlChar=null;
+        document.getElementById('connectBtn').textContent='Connect';
+        document.getElementById('connectBtn').classList.remove('connected');
+        document.getElementById('statusText').textContent='Disconnected';
+        document.getElementById('statusText').classList.remove('connected');
+      });
+    }catch(err){
+      document.getElementById('statusText').textContent='Connection failed';
+    }
+  }
+
+  // send a text command to the Arduino
+  async function sendCmd(cmd){
+    if(!controlChar) return;
+    try{ await controlChar.writeValue(new TextEncoder().encode(cmd)); }catch(e){}
+  }
+
+  // toggle handlers
+  function toggleAuto(){
+    autoMode = document.getElementById('autoToggle').checked;
+
+    // if auto is off, disable sham (sham only makes sense with auto on)
+    var shamEl = document.getElementById('shamToggle');
+    var shamLabelEl = document.getElementById('shamLabel');
+    if (!autoMode) {
+      shamEl.checked = false;
+      shamEl.disabled = true;
+      shamLabelEl.classList.add('disabled');
+      shamMode = false;
+      sendCmd('SHAM_OFF');
+    } else {
+      shamEl.disabled = false;
+      shamLabelEl.classList.remove('disabled');
+    }
+    sendCmd(autoMode ? 'AUTO_ON' : 'AUTO_OFF');
+  }
+
+  function toggleSham(){
+    shamMode = document.getElementById('shamToggle').checked;
+    sendCmd(shamMode ? 'SHAM_ON' : 'SHAM_OFF');
+  }
+
+  // recording
+  var isRecording=false, recordedData=[], recordTimer=null, countdown=0;
+
+  function toggleRecording(){ if(isRecording) stopRecording(); else startRecording(); }
+
+  function startRecording(){
+    var sec=parseInt(document.getElementById('timerInput').value)||10;
+    recordedData=[]; isRecording=true; countdown=sec;
+    document.getElementById('recordBtn').textContent='Stop ('+countdown+'s)';
+    document.getElementById('recordBtn').classList.add('recording');
+    document.getElementById('recordStatus').textContent='Recording... '+countdown+'s left';
+    document.getElementById('recordStatus').classList.add('active');
+    document.getElementById('exportBtn').disabled=true;
+    recordTimer=setInterval(function(){
+      countdown--;
+      if(countdown<=0) stopRecording();
+      else{
+        document.getElementById('recordBtn').textContent='Stop ('+countdown+'s)';
+        document.getElementById('recordStatus').textContent='Recording... '+countdown+'s left';
+      }
+    },1000);
+  }
+
+  function stopRecording(){
+    isRecording=false; clearInterval(recordTimer);
+    document.getElementById('recordBtn').textContent='Record';
+    document.getElementById('recordBtn').classList.remove('recording');
+    document.getElementById('recordStatus').textContent='Done — '+recordedData.length+' samples';
+    document.getElementById('recordStatus').classList.remove('active');
+    document.getElementById('exportBtn').disabled=(recordedData.length===0);
+  }
+
+  function exportCSV(){
+    if(recordedData.length===0) return;
+    var csv='timestamp,P0,P1,P2,P3,P4,P5,P6,P7,P8,P9,P10,P11,P12,P13,P14,P15,classification\n';
+    for(var i=0;i<recordedData.length;i++){
+      csv += recordedData[i].t+','+recordedData[i].v.join(',')+','+recordedData[i].c+'\n';
+    }
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+    a.download='autolevel_'+new Date().toISOString().slice(0,19).replace(/:/g,'-')+'.csv';
+    a.click();
+  }
+</script>
+</body>
+</html>
